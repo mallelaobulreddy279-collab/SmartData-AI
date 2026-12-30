@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartData AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070B18;color:#E8ECF6;font:15px/1.6 Sora,system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:24px}section{background:#111A2E;border:1px solid #233154;border-radius:16px;padding:20px;margin:16px 0;overflow-x:auto}
+h1{font-size:clamp(32px,6vw,60px);line-height:1.1;margin:24px 0 8px}h2{font-size:18px;margin-top:0}
+input,select,button{font:inherit;padding:10px 14px;margin:4px;border-radius:10px;border:1px solid #31436e;background:#0B1224;color:inherit}
+button{background:linear-gradient(90deg,#2563eb,#8b5cf6);border:0;cursor:pointer;transition:.2s}button:hover{filter:brightness(1.2);transform:translateY(-2px)}
+:focus-visible{outline:2px solid #22d3ee}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #233154;padding:6px 10px;text-align:left}
+svg{width:100%;height:110px}polyline{fill:none;stroke:#22d3ee;stroke-width:3;stroke-dasharray:1200;animation:draw 3s ease-out}@keyframes draw{from{stroke-dashoffset:1200}}
+.stats{display:flex;flex-wrap:wrap;gap:24px}.stats b{display:block;font-size:28px;color:#22d3ee}#msg{color:#fbbf24;min-height:24px}footer{text-align:center;padding:24px;color:#9aa6c3}a{color:#22d3ee}
+[hidden]{display:none}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{body{background:#fff;color:#000}section{background:#fff}button,input,select{display:none}}
+</style></head><body><main>
+<b>SmartData AI</b>
+<div id="auth"><h1>Turn raw data into your next big decision</h1><p>Upload a spreadsheet to check its quality, clean it, chart it and forecast it.</p>
+<svg viewBox="0 0 600 110" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,95 60,80 120,88 180,58 240,66 300,42 360,55 420,30 480,38 540,14 600,8"/></svg>
+<section><h2>Log in or create an account</h2><input id="email" type="email" placeholder="Email" aria-label="Email"><input id="pass" type="password" placeholder="Password (8+ characters)" aria-label="Password">
+<button onclick="enter('login')">Log in</button><button onclick="enter('register')">Create account</button></section></div>
+<div id="app" hidden>
+<section><h2>Your datasets</h2><input type="file" id="file" accept=".csv,.xlsx,.xls" aria-label="Dataset file"><button onclick="upload()">Upload</button><select id="sets" onchange="show()" aria-label="Dataset"></select><button onclick="logout()">Log out</button></section>
+<div id="work" hidden>
+<section><h2>Data quality</h2><div class="stats" id="stats"></div><button onclick="cleanIt()">Create cleaned copy</button><button onclick="dl('download','dataset.csv')">Download CSV</button><button onclick="dl('report','report.pdf')">Download PDF report</button><button onclick="removeSet()">Delete dataset</button></section>
+<section><h2>Preview</h2><table id="preview"></table></section>
+<section><h2>Statistics and outliers (IQR)</h2><table id="desc"></table></section>
+<section><h2>Correlation</h2><table id="corr"></table></section>
+<section><h2>Chart and forecast</h2><select id="x" aria-label="Category or date column"></select><select id="y" aria-label="Number column"></select><select id="type" aria-label="Chart type"><option>bar</option><option>line</option><option>pie</option></select>
+<button onclick="plot()">Draw chart</button><button onclick="predict()">Forecast 6 months</button><canvas id="chart"></canvas></section>
+<section><h2>AI Copilot</h2><input id="question" placeholder="What are the key insights?" aria-label="Question" style="width:70%"><button onclick="askAI()">Ask</button><p id="answer" style="white-space:pre-wrap"></p></section>
+</div></div><p id="msg" role="status"></p></main>
+<footer>Developed by <a href="https://mallela-obul-reddy.vercel.app" target="_blank" rel="noopener">Obul Reddy</a></footer>
+<script>
+const $=i=>document.getElementById(i), esc=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+let token=sessionStorage.token, graph;
+async function api(path,opt={}){
+  $('msg').textContent='Working…';
+  const r=await fetch('/api/'+path,{...opt,headers:{Authorization:'Bearer '+token,...opt.headers}});
+  if(!r.ok){const e=await r.json().catch(()=>({}));$('msg').textContent=typeof e.detail=='string'?e.detail:'Request failed';if(r.status==401&&path!='login'){sessionStorage.clear();location.reload()};throw Error()}
+  $('msg').textContent='';return r.headers.get('content-type').includes('json')?r.json():r.blob();
+}
+const post=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function enter(p){token=(await api(p,post({email:$('email').value,password:$('pass').value}))).token;sessionStorage.token=token;start()}
+async function logout(){await fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});sessionStorage.clear();location.reload()}
+async function removeSet(){if(!confirm('Delete this dataset permanently?'))return;await api(path(),{method:'DELETE'});$('work').hidden=true;start()}
+async function start(id){
+  $('auth').hidden=true;$('app').hidden=false;
+  const s=await api('datasets');$('sets').innerHTML=s.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('');
+  if(s.length){$('sets').value=id||s.at(-1).id;show()}
+}
+async function upload(){const f=new FormData();if(!$('file').files[0])return;f.append('file',$('file').files[0]);start((await api('datasets',{method:'POST',body:f})).id)}
+const table=(h,rows)=>'<tr>'+h.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(c=>`<td>${esc(typeof c=='number'?+c.toFixed(2):c)}</td>`).join('')+'</tr>').join('');
+const path=()=>'datasets/'+$('sets').value;
+async function show(){
+  const d=await api(path());$('work').hidden=false;graph?.destroy();$('answer').textContent='';
+  $('stats').innerHTML=['rows','cols','missing','duplicates','quality'].map(k=>`<p><b>${d[k]}</b>${k}</p>`).join('');
+  $('preview').innerHTML=table(d.columns,d.preview.map(r=>d.columns.map(c=>r[c])));
+  $('desc').innerHTML=table(['column','mean','median','std','min','max','outliers'],d.numeric.map(c=>{const s=d.stats[c];return[c,s.mean,s['50%'],s.std,s.min,s.max,d.anomalies[c]]}));
+  $('corr').innerHTML=table(['',...d.numeric],d.numeric.map(a=>[a,...d.numeric.map(b=>d.correlation[a][b])]));
+  const opts=a=>a.map(c=>`<option>${esc(c)}</option>`).join('');$('x').innerHTML=opts(d.columns);$('y').innerHTML=opts(d.numeric);
+}
+function draw(type,labels,sets){graph?.destroy();graph=new Chart($('chart'),{type,data:{labels,datasets:sets}})}
+async function plot(){const d=await api(`${path()}/chart?`+new URLSearchParams({x:$('x').value,y:$('y').value}));draw($('type').value,d.labels,[{label:$('y').value,data:d.values}])}
+async function predict(){
+  const d=await api(`${path()}/forecast?`+new URLSearchParams({date:$('x').value,target:$('y').value}));
+  const h=Object.values(d.history),pad=h.map(_=>null),f=k=>[...pad,...d.forecast.map(p=>p[k])];
+  draw('line',[...Object.keys(d.history),...d.forecast.map(p=>p.label)],[{label:'Actual',data:h},{label:'Forecast',data:f('value'),borderDash:[6,4]},{label:'Low (95%)',data:f('low')},{label:'High (95%)',data:f('high')}]);
+}
+async function cleanIt(){start((await api(path()+'/clean',{method:'POST'})).id)}
+async function dl(kind,file){const a=document.createElement('a');a.href=URL.createObjectURL(await api(path()+'/'+kind));a.download=file;a.click()}
+async function askAI(){$('answer').textContent=(await api(path()+'/ask',post({question:$('question').value}))).answer}
+if(token)start();
+</script></body></html>
